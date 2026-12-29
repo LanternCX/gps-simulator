@@ -86,7 +86,7 @@ object SystemServerHooks {
         })
 
         // Replace incoming real LocationResult with clean simulated LocationResult
-        XposedBridge.hookAllMethods(lpmClass, "onReportLocation", object : XC_MethodHook() {
+        val reportHooks = XposedBridge.hookAllMethods(lpmClass, "onReportLocation", object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 try {
                     if (isInjectingLocation.get() == true) return
@@ -118,9 +118,13 @@ object SystemServerHooks {
                 }
             }
         }
-        XposedBridge.hookAllMethods(lpmClass, "getLastLocation", lastLocHook)
-        XposedBridge.hookAllMethods(lpmClass, "getLastLocationUnsafe", lastLocHook)
-        XposedBridge.log("${XposedEntry.TAG}: LocationProviderManager hooks installed")
+        val lastLocHooks = XposedBridge.hookAllMethods(lpmClass, "getLastLocation", lastLocHook)
+        val lastUnsafeHooks = XposedBridge.hookAllMethods(lpmClass, "getLastLocationUnsafe", lastLocHook)
+        XposedBridge.log(
+            "${XposedEntry.TAG}: LocationProviderManager hooks installed " +
+                "(onReportLocation=${reportHooks.size}, getLastLocation=${lastLocHooks.size}, " +
+                "getLastLocationUnsafe=${lastUnsafeHooks.size})"
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -274,20 +278,22 @@ object SystemServerHooks {
                 "com.android.server.wifi.WifiServiceImpl",
                 wifiCl
             )
-            XposedBridge.hookAllMethods(wifiServiceImpl, "getScanResults", object : XC_MethodHook() {
+            // AOSP16 WifiServiceImpl.getScanResults(String, String) returns ParceledListSlice<ScanResult>,
+            // NOT java.util.List. Returning null causes WifiManager.getScanResults() to safely return emptyList().
+            val scanHooks = XposedBridge.hookAllMethods(wifiServiceImpl, "getScanResults", object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     try {
                         val snapshot = SnapshotClient.activeSnapshotOrNull() ?: return
                         val uid = Binder.getCallingUid()
                         if (TargetUidFilter.shouldFilter(uid, snapshot, SystemClock.elapsedRealtime())) {
-                            param.result = Collections.emptyList<Any>()
+                            param.result = null
                         }
                     } catch (_: Throwable) {
                     }
                 }
             })
 
-            XposedBridge.hookAllMethods(wifiServiceImpl, "getConnectionInfo", object : XC_MethodHook() {
+            val connHooks = XposedBridge.hookAllMethods(wifiServiceImpl, "getConnectionInfo", object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     try {
                         val snapshot = SnapshotClient.activeSnapshotOrNull() ?: return
@@ -300,30 +306,10 @@ object SystemServerHooks {
                     }
                 }
             })
-            XposedBridge.log("${XposedEntry.TAG}: WifiServiceImpl (APEX) hooks installed")
-        }
-
-        // Best-effort WifiScanningServiceImpl hook: fail-open if Mainline APEX signature differs
-        runSafe("WifiScanningServiceImpl") {
-            val scanService = XposedHelpers.findClassIfExists(
-                "com.android.server.wifi.scanner.WifiScanningServiceImpl",
-                wifiCl
+            XposedBridge.log(
+                "${XposedEntry.TAG}: WifiServiceImpl (APEX) hooks installed " +
+                    "(getScanResults=${scanHooks.size}, getConnectionInfo=${connHooks.size})"
             )
-            if (scanService != null) {
-                XposedBridge.hookAllMethods(scanService, "getScanResults", object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        try {
-                            val snapshot = SnapshotClient.activeSnapshotOrNull() ?: return
-                            val uid = Binder.getCallingUid()
-                            if (TargetUidFilter.shouldFilter(uid, snapshot, SystemClock.elapsedRealtime())) {
-                                param.result = Collections.emptyList<Any>()
-                            }
-                        } catch (_: Throwable) {
-                        }
-                    }
-                })
-                XposedBridge.log("${XposedEntry.TAG}: WifiScanningServiceImpl (APEX) best-effort hook installed")
-            }
         }
     }
 
@@ -419,17 +405,22 @@ object SystemServerHooks {
             }
         }
 
-        // Push coherent NMEA sentences via GnssNmeaProvider.onReportNmea(long) + readNmea queue
+        // Push coherent NMEA sentences via GnssNmeaProvider.onReportNmea(long elapsedRealtimeNanos) + readNmea queue
         val nmeaProviders = synchronized(gnssNmeaProviders) { gnssNmeaProviders.toList() }
         if (nmeaProviders.isNotEmpty()) {
             val sentences = GnssDataSynthesizer.generateNmeaSentences(snapshot, sats)
-            val ts = if (snapshot.timeMs > 0L) snapshot.timeMs else System.currentTimeMillis()
+            val nowNanos = SystemClock.elapsedRealtimeNanos()
+            val tsNanos = if (snapshot.elapsedRealtimeNanos in 1L..nowNanos) {
+                snapshot.elapsedRealtimeNanos
+            } else {
+                nowNanos
+            }
             isInjectingGnss.set(true)
             try {
                 sentences.forEach { sentence ->
                     pendingNmeaQueue.offer(sentence)
                     nmeaProviders.forEach { provider ->
-                        runCatching { XposedHelpers.callMethod(provider, "onReportNmea", ts) }
+                        runCatching { XposedHelpers.callMethod(provider, "onReportNmea", tsNanos) }
                     }
                 }
             } finally {
@@ -472,15 +463,25 @@ object SystemServerHooks {
     private fun createLocationResult(snapshot: SimulationSnapshot, provider: String): Any? {
         val lrClass = locationResultClass ?: return null
         val loc = buildCleanLocation(snapshot, provider)
+        // Explicit reflection for LocationResult.wrap(Location...) (varargs => Location[].class)
+        val wrapped = runCatching {
+            val wrapMethod = lrClass.getDeclaredMethod("wrap", Array<Location>::class.java).apply {
+                isAccessible = true
+            }
+            wrapMethod.invoke(null, arrayOf(loc))
+        }.getOrNull()
+        if (wrapped != null) return wrapped
+
+        // Fallback to LocationResult.create(List<Location>)
         return runCatching {
-            XposedHelpers.callStaticMethod(lrClass, "wrap", arrayOf(Location::class.java), loc)
-        }.recoverCatching {
-            XposedHelpers.callStaticMethod(
-                lrClass,
-                "create",
-                arrayOf(List::class.java),
-                Collections.singletonList(loc)
-            )
+            val createMethod = lrClass.getDeclaredMethod("create", List::class.java).apply {
+                isAccessible = true
+            }
+            createMethod.invoke(null, Collections.singletonList(loc))
+        }.onFailure { t ->
+            if (schedulerErrorCount.get() < 3) {
+                XposedBridge.log("${XposedEntry.TAG}: createLocationResult failed: ${t.javaClass.simpleName}")
+            }
         }.getOrNull()
     }
 
