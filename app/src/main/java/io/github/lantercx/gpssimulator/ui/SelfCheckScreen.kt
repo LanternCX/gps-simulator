@@ -124,7 +124,7 @@ fun SelfCheckScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "验证模块心跳、系统定位通道、标志位、卫星状态、NMEA 校验与时钟连续性。",
+                            text = "一键检查模块状态、系统定位、卫星信息与时间连续性。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -140,13 +140,14 @@ fun SelfCheckScreen(
                 }
             } else if (results.isNotEmpty()) {
                 val moduleItems = results.filter {
-                    it.title.contains("心跳") || it.title.contains("权限") || it.title.contains("AppOp") || it.title.contains("会话")
+                    it.title.contains("增强模块") || it.title.contains("权限") || it.title.contains("停止恢复")
                 }
+                val moduleSet = moduleItems.toSet()
                 val locationItems = results.filter {
-                    it.title.contains("Provider") || it.title.contains("Location") || it.title.contains("GMS")
+                    it !in moduleSet && (it.title.contains("定位") || it.title.contains("位置读取"))
                 }
                 val gnssItems = results.filter {
-                    it.title.contains("Gnss") || it.title.contains("NMEA")
+                    it !in moduleSet && it.title.contains("卫星")
                 }
                 val accounted = (moduleItems + locationItems + gnssItems).toSet()
                 val remaining = results.filterNot { it in accounted }
@@ -159,13 +160,13 @@ fun SelfCheckScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (moduleItems.isNotEmpty()) {
-                        SelfCheckGroup("模块与环境", moduleItems)
+                        SelfCheckGroup("基础状态", moduleItems)
                     }
                     if (locationItems.isNotEmpty()) {
-                        SelfCheckGroup("定位通道与连续性", locationItems)
+                        SelfCheckGroup("定位与连续性", locationItems)
                     }
                     if (gnssItems.isNotEmpty()) {
-                        SelfCheckGroup("卫星与 NMEA", gnssItems)
+                        SelfCheckGroup("卫星与信号", gnssItems)
                     }
                     if (remaining.isNotEmpty()) {
                         SelfCheckGroup("其他检查", remaining)

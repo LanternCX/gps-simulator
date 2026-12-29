@@ -1,6 +1,9 @@
 package io.github.lantercx.gpssimulator.ui
 
 import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,6 +100,23 @@ fun TrackDetailScreen(
             track = track,
             currentPoint = if (isPlayingThis) playback.currentPoint else null,
             onMapReady = { mapViewRef = it }
+        )
+
+        // Subtle top gradient scrim for status-bar legibility
+        val surfaceColor = MaterialTheme.colorScheme.surface
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(108.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            surfaceColor.copy(alpha = 0.88f),
+                            surfaceColor.copy(alpha = 0.42f),
+                            Color.Transparent
+                        )
+                    )
+                )
         )
 
         // 2. Floating Top Bar: Back + Track Name Pill + Edit + Recenter
@@ -225,51 +245,75 @@ fun TrackDetailScreen(
                     enabled = isPlayingThis
                 )
 
-                // Speed presets + Loop toggle
+                // Balanced single-row speed pills (all 6 visible without clipping)
                 val speeds = listOf(0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    item {
-                        FilterChip(
-                            selected = activeLoop,
-                            onClick = {
-                                val next = !activeLoop
-                                loopSetting = next
-                                if (isPlayingThis) viewModel.setTrackLoop(next)
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            label = { Text("循环") }
-                        )
-                    }
-                    items(speeds) { spd ->
+                    speeds.forEach { spd ->
+                        val selected = activeSpeed == spd
                         val label = if (spd == spd.toInt().toFloat()) "${spd.toInt()}x" else "${spd}x"
-                        FilterChip(
-                            selected = activeSpeed == spd,
-                            onClick = {
-                                speedSetting = spd
-                                if (isPlayingThis) viewModel.setTrackSpeed(spd)
-                            },
-                            label = { Text(label) }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                )
+                                .border(
+                                    width = if (selected) 1.5.dp else 0.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    speedSetting = spd
+                                    if (isPlayingThis) viewModel.setTrackSpeed(spd)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
 
-                // Primary playback CTA
+                // Primary playback CTA + Loop toggle button
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            val next = !activeLoop
+                            loopSetting = next
+                            if (isPlayingThis) viewModel.setTrackLoop(next)
+                        },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = if (activeLoop) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (activeLoop) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Repeat, contentDescription = "循环回放")
+                    }
+
                     if (!isPlayingThis) {
                         Button(
                             onClick = { viewModel.startTrackPlayback(track, speedSetting, loopSetting) },
                             shape = RoundedCornerShape(24.dp),
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .height(48.dp)
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -369,7 +413,8 @@ private fun OsmTrackDetailMap(
                 mv.overlays.add(
                     Marker(mv).apply {
                         position = geoPoints.first()
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        icon = MapMarkerFactory.createEndpointBadge(mv.context, "起", "#1E8E3E")
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         title = "起点"
                     }
                 )
@@ -377,7 +422,8 @@ private fun OsmTrackDetailMap(
                     mv.overlays.add(
                         Marker(mv).apply {
                             position = geoPoints.last()
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                            icon = MapMarkerFactory.createEndpointBadge(mv.context, "终", "#D93025")
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                             title = "终点"
                         }
                     )
@@ -388,11 +434,11 @@ private fun OsmTrackDetailMap(
                     mv.overlays.add(
                         Marker(mv).apply {
                             position = cur
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                            icon = MapMarkerFactory.createActiveBlueDot(mv.context)
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                             title = "当前位置"
                         }
                     )
-                    mv.controller.animateTo(cur)
                 }
             }
             mv.invalidate()

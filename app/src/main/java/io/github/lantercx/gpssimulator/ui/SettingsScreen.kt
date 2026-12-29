@@ -208,7 +208,7 @@ fun SettingsScreen(
             SettingsSection(title = "诊断与说明") {
                 ListItem(
                     headlineContent = { Text("诊断与自检", fontWeight = FontWeight.Medium) },
-                    supportingContent = { Text("检查定位通道、卫星状态、NMEA 与时钟连续性") },
+                    supportingContent = { Text("检查定位、卫星、时间与信号状态") },
                     leadingContent = {
                         Icon(
                             Icons.Rounded.FactCheck,
@@ -523,10 +523,10 @@ fun AboutLimitsScreen(
         ) {
             SettingsSection(title = "能力强度分级") {
                 val rows = listOf(
-                    "普通定位 App" to "高：无系统模拟标记，多通道与卫星/NMEA 同源一致。",
-                    "App 内融合 SDK" to "中偏高：需开启双系统作用域并勾选目标应用过滤 Wi-Fi/基站。",
-                    "GMS / 系统闭源融合" to "低至中：WifiScanner 异步通道与协处理器旁路暂未覆盖，不承诺零拉回。",
-                    "强风控 / 银行 / 反作弊" to "不可承诺：硬件完整性证明、Root 环境与 IMU 物理校验超出定位层能力。"
+                    "普通定位 App" to "效果最好：无系统模拟标记，位置、时间、速度与卫星状态一致。",
+                    "国产融合定位 App" to "条件改善：在设置中勾选目标应用隔离周边 Wi-Fi/基站后可明显防拉回。",
+                    "系统或 Google 融合定位" to "尽力而为：系统自带融合与硬件传感器数据无法全部屏蔽，不保证不被拉回。",
+                    "银行 / 支付 / 反作弊" to "不支持也不承诺：涉及设备安全证明、Root 环境与综合风控。"
                 )
                 rows.forEachIndexed { idx, (k, v) ->
                     ListItem(
@@ -540,11 +540,11 @@ fun AboutLimitsScreen(
                 }
             }
 
-            SettingsSection(title = "运行机制") {
+            SettingsSection(title = "运行方式") {
                 ListItem(
-                    headlineContent = { Text("空闲零轮询 · 5 秒自动回退") },
+                    headlineContent = { Text("低存在感 · 停止自动恢复") },
                     supportingContent = {
-                        Text("仅在模拟运行或查看设置时通过签名权限广播唤醒模块；停止或异常退出后自动恢复真实定位。")
+                        Text("空闲时不常驻后台、无开机自启；停止模拟或异常退出后数秒内自动恢复真实定位。")
                     },
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
                 )

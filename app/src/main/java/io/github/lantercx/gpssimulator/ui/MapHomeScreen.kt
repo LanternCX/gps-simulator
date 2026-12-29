@@ -61,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -132,6 +134,23 @@ fun MapHomeScreen(
                 viewModel.selectCoordinate(selectedCoord.copy(latitude = lat, longitude = lon))
             },
             onMapReady = { mapViewRef = it }
+        )
+
+        // Subtle top gradient scrim so status bar clock/battery stay crisp over map labels
+        val surfaceColor = MaterialTheme.colorScheme.surface
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(108.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            surfaceColor.copy(alpha = 0.88f),
+                            surfaceColor.copy(alpha = 0.42f),
+                            Color.Transparent
+                        )
+                    )
+                )
         )
 
         // 2. Floating Top Search Pill + Circular Settings Button
@@ -752,20 +771,39 @@ private fun OsmFullScreenMap(
                 })
             )
 
-            val selectedMarker = Marker(mv).apply {
-                position = GeoPoint(selectedCoord.latitude, selectedCoord.longitude)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                title = "已选位置"
-            }
-            mv.overlays.add(selectedMarker)
+            val selectedIcon = MapMarkerFactory.createSelectedPin(mv.context)
+            val activeDotIcon = MapMarkerFactory.createActiveBlueDot(mv.context)
 
             if (activeSnapshot != null) {
                 val activeMarker = Marker(mv).apply {
                     position = GeoPoint(activeSnapshot.latitude, activeSnapshot.longitude)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                    title = "当前模拟点"
+                    icon = activeDotIcon
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    title = "当前模拟位置"
                 }
                 mv.overlays.add(activeMarker)
+
+                val movedAway = GpxParser.haversineMeters(
+                    selectedCoord.latitude, selectedCoord.longitude,
+                    activeSnapshot.latitude, activeSnapshot.longitude
+                ) > 5.0
+                if (movedAway) {
+                    val selectedMarker = Marker(mv).apply {
+                        position = GeoPoint(selectedCoord.latitude, selectedCoord.longitude)
+                        icon = selectedIcon
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        title = "已选位置"
+                    }
+                    mv.overlays.add(selectedMarker)
+                }
+            } else {
+                val selectedMarker = Marker(mv).apply {
+                    position = GeoPoint(selectedCoord.latitude, selectedCoord.longitude)
+                    icon = selectedIcon
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    title = "已选位置"
+                }
+                mv.overlays.add(selectedMarker)
             }
             mv.invalidate()
         },
