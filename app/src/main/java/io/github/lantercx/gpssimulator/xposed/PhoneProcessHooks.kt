@@ -31,7 +31,7 @@ object PhoneProcessHooks {
             }
 
             // getAllCellInfo(String callingPackage, String callingFeatureId) -> List<CellInfo>
-            XposedBridge.hookAllMethods(pimClass, "getAllCellInfo", object : XC_MethodHook() {
+            val allCellHooks = XposedBridge.hookAllMethods(pimClass, "getAllCellInfo", object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     try {
                         if (shouldFilterCurrentCaller()) {
@@ -43,7 +43,7 @@ object PhoneProcessHooks {
             })
 
             // getCellLocation(String callingPackage, String callingFeatureId) -> CellIdentity / Bundle
-            XposedBridge.hookAllMethods(pimClass, "getCellLocation", object : XC_MethodHook() {
+            val cellLocHooks = XposedBridge.hookAllMethods(pimClass, "getCellLocation", object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     try {
                         if (shouldFilterCurrentCaller()) {
@@ -74,10 +74,14 @@ object PhoneProcessHooks {
                     }
                 }
             }
-            XposedBridge.hookAllMethods(pimClass, "requestCellInfoUpdate", requestCellHook)
-            XposedBridge.hookAllMethods(pimClass, "requestCellInfoUpdateInternal", requestCellHook)
+            val reqHooks = XposedBridge.hookAllMethods(pimClass, "requestCellInfoUpdate", requestCellHook)
+            val reqIntHooks = XposedBridge.hookAllMethods(pimClass, "requestCellInfoUpdateInternal", requestCellHook)
 
-            XposedBridge.log("${XposedEntry.TAG}: PhoneInterfaceManager cell-filter hooks installed")
+            XposedBridge.log(
+                "${XposedEntry.TAG}: PhoneInterfaceManager hooks installed " +
+                    "(getAllCellInfo=${allCellHooks.size}, getCellLocation=${cellLocHooks.size}, " +
+                    "requestCellInfoUpdate=${reqHooks.size}, requestCellInfoUpdateInternal=${reqIntHooks.size})"
+            )
         } catch (t: Throwable) {
             XposedBridge.log("${XposedEntry.TAG}: PhoneProcessHooks disabled (fail-open): ${t.javaClass.simpleName}")
         }

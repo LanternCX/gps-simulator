@@ -41,8 +41,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.lantercx.gpssimulator.model.SelfCheckStatus
+import kotlinx.coroutines.delay
 
 @Composable
 fun SettingsSelfCheckScreen(
@@ -67,7 +70,13 @@ fun SettingsSelfCheckScreen(
     var showTargetPicker by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    val nowElapsed = SystemClock.elapsedRealtime()
+    var nowElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000L)
+            nowElapsed = SystemClock.elapsedRealtime()
+        }
+    }
     val sysAlive = heartbeat.isSystemServerAlive(nowElapsed)
     val phoneAlive = heartbeat.isPhoneProcessAlive(nowElapsed)
 

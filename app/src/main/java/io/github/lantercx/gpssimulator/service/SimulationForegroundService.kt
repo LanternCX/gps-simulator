@@ -51,7 +51,7 @@ class SimulationForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START_FIXED -> {
-                startInForeground("固定点定位模拟运行中")
+                if (!startInForeground("固定点定位模拟运行中")) return START_NOT_STICKY
                 kinematics.reset()
                 playbackEngine = null
                 activeTrackId = null
@@ -74,7 +74,7 @@ class SimulationForegroundService : Service() {
                     stopSimulationAndSelf()
                     return START_NOT_STICKY
                 }
-                startInForeground("轨迹回放模拟：${track.name}")
+                if (!startInForeground("轨迹回放模拟：${track.name}")) return START_NOT_STICKY
                 kinematics.reset()
                 val engine = TrackPlaybackEngine(track).apply {
                     speedMultiplier = intent.getFloatExtra(EXTRA_SPEED, 1.0f)
@@ -126,16 +126,22 @@ class SimulationForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startInForeground(contentText: String) {
-        val notification = buildNotification(contentText)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+    private fun startInForeground(contentText: String): Boolean {
+        return try {
+            val notification = buildNotification(contentText)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (_: SecurityException) {
+            stopSimulationAndSelf()
+            false
         }
     }
 

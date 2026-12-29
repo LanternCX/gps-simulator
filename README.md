@@ -4,9 +4,9 @@
 
 ## 功能概览
 
-- **定位模拟**：osmdroid OSM 地图选点、手动输入 WGS-84 经纬度/海拔/精度、一键粘贴坐标、本地收藏常用位置、开始/更新/停止模拟。
+- **定位模拟**：osmdroid OSM 地图选点（首次加载瓦片需联网）、手动输入 WGS-84 经纬度/海拔/精度、一键粘贴坐标、本地收藏常用位置、开始/更新/停止模拟。
 - **GPX 轨迹回放**：系统文件选择器导入标准 GPX 1.0/1.1（支持 `trk`/`rte`/`wpt`，自动忽略厂商扩展），本地持久化、地图轨迹预览、重命名/删除、0.5x–20x 倍速回放、暂停/继续、进度拖动、循环开关与到终点自动停止；空状态提供内置示例轨迹便于快速验证。
-- **设置与自检**：实时展示 `system_server (android)` 与 `com.android.phone` 模块心跳状态、按包名多选 Wi-Fi/基站融合过滤目标（强制排除 `UID < 10000` 核心系统进程）、一键运行 `LocationManager` / `GnssStatus` / `NMEA` / 标志位 / 时钟连续性 / 可选 GMS Fused 自检。
+- **设置与自检**：实时（每秒刷新）展示 `system_server (android)` 与 `com.android.phone` 模块心跳状态、按包名多选 Wi-Fi/基站融合过滤目标（仅显示带桌面入口的应用及常见系统融合服务，如 GMS/小米 NLP/高通定位，并强制排除 `UID < 10000` 核心系统进程）、一键运行 `LocationManager` / `GnssStatus` / `NMEA` / 标志位 / 时钟连续性 / 可选 GMS Fused 自检。
 - **按需前台服务**：仅在模拟运行时启动低优先级简洁通知，每约 1 秒推进运动学帧并续期 5 秒 TTL 心跳；停止、到终点或进程销毁时立即置为非活跃并恢复真实定位，无开机自启、无常驻后台。
 
 ## 安装与 LSPosed / Vector 激活
@@ -26,7 +26,7 @@
 - **目标 App 进程零注入**：不在业务 App 进程加载任何 Xposed/Zygisk 代码。
 - **控制面隔离**：导出只读 `ContentProvider`（`io.github.lantercx.gpssimulator.state`），仅放行 `SYSTEM_UID(1000)`、`PHONE_UID(1001)` 与自身 UID；系统模块后台线程每 250ms 轮询写入内存快照，Hook 热路径零同步 IPC、零 I/O。
 - **系统层定位与 GNSS/NMEA 同源**：Hook `LocationProviderManager`（`onReportLocation`、`getLastLocation`、`getLastLocationUnsafe`）与 1Hz 调度器（按 `mMultiplexerLock` 同步）；通过 `GnssStatus.Builder` 合成多星座动态卫星；通过 `GnssNmeaProvider.onReportNmea(long)` + `GnssNative.readNmea(byte[], int)` 输出一致的 `$GPGGA`/`$GPRMC`/`$GPGSA`/`$GPGSV`；模拟期间抑制 `GnssMeasurementsProvider` 真实原始伪距下发。
-- **按 UID 融合过滤**：通过 `SystemServiceManager.startServiceFromJar` 捕获 `com.android.wifi` APEX 类加载器并过滤 `WifiServiceImpl.getScanResults` / `getConnectionInfo`（脱敏 BSSID/SSID 保留连接字段），配合 `com.android.phone` 过滤 `PhoneInterfaceManager` 基站查询；严格禁止过滤 `UID < 10000` 核心系统进程。
+- **按 UID 融合过滤**：通过 `SystemServiceManager.startServiceFromJar` 捕获 `com.android.wifi` APEX 类加载器，**当前仅拦截 `WifiManager` Java 路径**（`WifiServiceImpl.getScanResults` 返回 `null` 触发安全空列表、`getConnectionInfo` 脱敏 BSSID/SSID 保留连接字段），配合 `com.android.phone` 过滤 `PhoneInterfaceManager` 基站查询；严格禁止过滤 `UID < 10000` 核心系统进程。**已知缺口**：`WifiScanner` 异步批量扫描与 GMS 特权通道尚未覆盖。
 - **Fail-Open 与 TTL 容错**：所有 Hook 均包裹 `try/catch(Throwable)` 异常放行；反射探测失败自动关闭对应子能力；心跳 TTL 5 秒过期自动恢复真实定位；无任何 `/vendor` 或持久化系统文件修改。
 
 ### 诚实强度分级与已知边界

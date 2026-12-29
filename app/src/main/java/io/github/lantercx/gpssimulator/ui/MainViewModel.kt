@@ -1,10 +1,12 @@
 package io.github.lantercx.gpssimulator.ui
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.lantercx.gpssimulator.data.AppStorage
@@ -167,7 +169,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showMessage("已选中收藏点：${place.name}")
     }
 
+    fun hasLocationPermission(): Boolean {
+        val app = getApplication<Application>()
+        return ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
     fun startOrUpdateFixedSimulation() {
+        if (!hasLocationPermission()) {
+            showMessage("请先授予定位权限后再启动模拟")
+            return
+        }
         val coord = _selectedCoordinate.value
         SnapshotStore.activeFixedPoint = coord
         if (SnapshotStore.activeMode == SimulationMode.FIXED_POINT && snapshotFlow.value.active) {
@@ -250,6 +264,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startTrackPlayback(track: GpxTrack, speed: Float, loop: Boolean) {
+        if (!hasLocationPermission()) {
+            showMessage("请先授予定位权限后再启动轨迹回放")
+            return
+        }
         SnapshotStore.activeTrack = track
         SimulationForegroundService.startTrack(getApplication(), speed, loop)
         showMessage("开始回放轨迹：${track.name}")
@@ -330,6 +348,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         .getOrDefault(info.packageName),
                     uid = info.uid
                 )
+            )
+        }
+        // Also include common fused location system packages declared in <queries> (no launcher icon)
+        val knownFusedPackages = listOf(
+            "com.google.android.gms",
+            "com.xiaomi.metoknlp",
+            "com.xiaomi.location.fused",
+            "com.qualcomm.location"
+        )
+        knownFusedPackages.forEach { pkg ->
+            if (pkg in byPackage || pkg == ownPkg) return@forEach
+            val info = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getApplicationInfo(pkg, 0)
+                }
+            }.getOrNull() ?: return@forEach
+            if (!TargetUidFilter.isSelectableAppUid(info.uid)) return@forEach
+            byPackage[pkg] = InstalledAppItem(
+                packageName = pkg,
+                label = runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(pkg),
+                uid = info.uid
             )
         }
         return byPackage.values.sortedBy { it.label.lowercase() }
