@@ -244,6 +244,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _selectedTrackId.value = trackId
     }
 
+    fun saveEditedTrack(track: GpxTrack): GpxTrack {
+        val current = _tracks.value
+        val exists = current.any { it.id == track.id }
+        val updated = if (exists) {
+            current.map { if (it.id == track.id) track else it }
+        } else {
+            listOf(track) + current
+        }
+        _tracks.value = updated
+        _selectedTrackId.value = track.id
+        viewModelScope.launch(Dispatchers.IO) { storage.saveTracks(updated) }
+        showMessage(if (exists) "已更新轨迹：${track.name}" else "已保存轨迹：${track.name}")
+        return track
+    }
+
     fun renameTrack(trackId: String, newName: String) {
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) return

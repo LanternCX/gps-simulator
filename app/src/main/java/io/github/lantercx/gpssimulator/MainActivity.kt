@@ -4,37 +4,50 @@ import android.Manifest
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Route
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.lantercx.gpssimulator.ui.LocationScreen
+import io.github.lantercx.gpssimulator.ui.AboutLimitsScreen
+import io.github.lantercx.gpssimulator.ui.AppDestination
+import io.github.lantercx.gpssimulator.ui.AppNavigator
 import io.github.lantercx.gpssimulator.ui.MainViewModel
-import io.github.lantercx.gpssimulator.ui.SettingsSelfCheckScreen
-import io.github.lantercx.gpssimulator.ui.TrackScreen
+import io.github.lantercx.gpssimulator.ui.MapHomeScreen
+import io.github.lantercx.gpssimulator.ui.ModuleHelpScreen
+import io.github.lantercx.gpssimulator.ui.RootTab
+import io.github.lantercx.gpssimulator.ui.SelfCheckScreen
+import io.github.lantercx.gpssimulator.ui.SettingsScreen
+import io.github.lantercx.gpssimulator.ui.TrackDetailScreen
+import io.github.lantercx.gpssimulator.ui.TrackEditorScreen
+import io.github.lantercx.gpssimulator.ui.TrackListScreen
 import io.github.lantercx.gpssimulator.ui.theme.GpsSimulatorTheme
 
 class MainActivity : ComponentActivity() {
@@ -49,12 +62,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GpsSimulatorRoot(viewModel: MainViewModel = viewModel()) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val navigator = remember { AppNavigator(RootTab.MAP) }
+    var currentDest by remember { mutableStateOf<AppDestination>(navigator.current) }
     val snackbarHostState = remember { SnackbarHostState() }
     val toastMsg by viewModel.toastMessage.collectAsState()
+
+    BackHandler(enabled = navigator.canNavigateBack) {
+        navigator.navigateBack()?.let { currentDest = it }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -79,42 +96,108 @@ private fun GpsSimulatorRoot(viewModel: MainViewModel = viewModel()) {
         }
     }
 
-    val titles = listOf("定位模拟", "轨迹回放", "设置与自检")
+    val isRoot = currentDest is AppDestination.Root
+    val currentTab = (currentDest as? AppDestination.Root)?.tab
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("GPS Simulator · ${titles[selectedTab]}") }
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.LocationOn, contentDescription = "定位") },
-                    label = { Text("定位") }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                if (isRoot) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 3.dp
+                    ) {
+                        NavigationBarItem(
+                            selected = currentTab == RootTab.MAP,
+                            onClick = { currentDest = navigator.selectRootTab(RootTab.MAP) },
+                            icon = { Icon(Icons.Rounded.Map, contentDescription = "地图") },
+                            label = { Text("地图") }
+                        )
+                        NavigationBarItem(
+                            selected = currentTab == RootTab.TRACKS,
+                            onClick = { currentDest = navigator.selectRootTab(RootTab.TRACKS) },
+                            icon = { Icon(Icons.Rounded.Route, contentDescription = "轨迹") },
+                            label = { Text("轨迹") }
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            val contentModifier = Modifier.padding(innerPadding)
+            when (val dest = currentDest) {
+                is AppDestination.Root -> when (dest.tab) {
+                    RootTab.MAP -> MapHomeScreen(
+                        viewModel = viewModel,
+                        onOpenSettings = { currentDest = navigator.navigateTo(AppDestination.Settings) },
+                        onOpenTrackDetail = { id -> currentDest = navigator.navigateTo(AppDestination.TrackDetail(id)) },
+                        modifier = contentModifier
+                    )
+
+                    RootTab.TRACKS -> TrackListScreen(
+                        viewModel = viewModel,
+                        onCreateTrack = { currentDest = navigator.navigateTo(AppDestination.TrackEditor(null)) },
+                        onEditTrack = { id -> currentDest = navigator.navigateTo(AppDestination.TrackEditor(id)) },
+                        onOpenTrackDetail = { id -> currentDest = navigator.navigateTo(AppDestination.TrackDetail(id)) },
+                        onOpenSettings = { currentDest = navigator.navigateTo(AppDestination.Settings) },
+                        modifier = contentModifier
+                    )
+                }
+
+                is AppDestination.TrackDetail -> TrackDetailScreen(
+                    trackId = dest.trackId,
+                    viewModel = viewModel,
+                    onEditTrack = { id -> currentDest = navigator.navigateTo(AppDestination.TrackEditor(id)) },
+                    onBack = { navigator.navigateBack()?.let { currentDest = it } },
+                    modifier = contentModifier
                 )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Route, contentDescription = "轨迹") },
-                    label = { Text("轨迹") }
+
+                is AppDestination.TrackEditor -> TrackEditorScreen(
+                    editingTrackId = dest.trackId,
+                    viewModel = viewModel,
+                    onBack = { navigator.navigateBack()?.let { currentDest = it } },
+                    onSaved = { savedId ->
+                        currentDest = navigator.replaceTop(AppDestination.TrackDetail(savedId))
+                    },
+                    modifier = contentModifier
                 )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.Tune, contentDescription = "设置/自检") },
-                    label = { Text("设置/自检") }
+
+                AppDestination.Settings -> SettingsScreen(
+                    viewModel = viewModel,
+                    onBack = { navigator.navigateBack()?.let { currentDest = it } },
+                    onOpenSelfCheck = { currentDest = navigator.navigateTo(AppDestination.SelfCheck) },
+                    onOpenModuleHelp = { currentDest = navigator.navigateTo(AppDestination.ModuleHelp) },
+                    onOpenAboutLimits = { currentDest = navigator.navigateTo(AppDestination.AboutLimits) },
+                    modifier = contentModifier
+                )
+
+                AppDestination.SelfCheck -> SelfCheckScreen(
+                    viewModel = viewModel,
+                    onBack = { navigator.navigateBack()?.let { currentDest = it } },
+                    modifier = contentModifier
+                )
+
+                AppDestination.ModuleHelp -> ModuleHelpScreen(
+                    viewModel = viewModel,
+                    onBack = { navigator.navigateBack()?.let { currentDest = it } },
+                    modifier = contentModifier
+                )
+
+                AppDestination.AboutLimits -> AboutLimitsScreen(
+                    onBack = { navigator.navigateBack()?.let { currentDest = it } },
+                    modifier = contentModifier
                 )
             }
         }
-    ) { innerPadding ->
-        when (selectedTab) {
-            0 -> LocationScreen(viewModel = viewModel, modifier = Modifier.padding(innerPadding))
-            1 -> TrackScreen(viewModel = viewModel, modifier = Modifier.padding(innerPadding))
-            else -> SettingsSelfCheckScreen(viewModel = viewModel, modifier = Modifier.padding(innerPadding))
-        }
+
+        // Top-positioned non-blocking Snackbar so it NEVER obscures bottom sheet primary buttons or nav bar
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 68.dp, start = 16.dp, end = 16.dp)
+        )
     }
 }
