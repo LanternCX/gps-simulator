@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GPS Simulator</string>
+    <string name="xposed_description">系统级位置、GNSS/NMEA 模拟与按 UID 融合过滤模块（仅需作用域：系统框架 android、电话服务 com.android.phone）</string>
+</resources>
