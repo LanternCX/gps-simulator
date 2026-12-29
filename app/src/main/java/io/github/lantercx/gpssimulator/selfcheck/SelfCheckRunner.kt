@@ -40,21 +40,21 @@ class SelfCheckRunner(private val context: Context) {
         val snapshot = SnapshotStore.currentSnapshot()
         val simActive = snapshot.isValidAt(nowElapsed)
 
-        // 1. Module heartbeat
+        // 1. Module status
         val sysAlive = hb.isSystemServerAlive(nowElapsed)
         val phoneAlive = hb.isPhoneProcessAlive(nowElapsed)
         results.add(
             SelfCheckItem(
-                title = "系统模块心跳（android / com.android.phone）",
+                title = "增强模块状态",
                 status = when {
                     sysAlive && phoneAlive -> SelfCheckStatus.PASS
                     sysAlive -> SelfCheckStatus.WARN
                     else -> SelfCheckStatus.INFO
                 },
                 detail = buildString {
-                    append("system_server(android): ${if (sysAlive) "已连接" else "未检测到"}")
-                    append(" | com.android.phone: ${if (phoneAlive) "已连接" else "未检测到"}")
-                    if (!sysAlive) append("（若未在 LSPosed/Vector 激活，以下为真实环境读数）")
+                    append("系统框架：${if (sysAlive) "已连接" else "未连接"}")
+                    append(" · 电话服务：${if (phoneAlive) "已连接" else "未连接"}")
+                    if (!sysAlive) append("（未激活时以下为真实环境读数）")
                 }
             )
         )
@@ -69,9 +69,9 @@ class SelfCheckRunner(private val context: Context) {
         if (!hasFine && !hasCoarse) {
             results.add(
                 SelfCheckItem(
-                    title = "定位权限检查",
+                    title = "定位权限",
                     status = SelfCheckStatus.FAIL,
-                    detail = "未授予定位权限，无法执行 LocationManager / GNSS / NMEA 自检"
+                    detail = "未授予定位权限，无法检查定位与卫星状态"
                 )
             )
             return@withContext results
@@ -81,30 +81,30 @@ class SelfCheckRunner(private val context: Context) {
         if (lm == null) {
             results.add(
                 SelfCheckItem(
-                    title = "LocationManager 可用性",
+                    title = "系统定位服务",
                     status = SelfCheckStatus.FAIL,
-                    detail = "系统未返回 LocationManager 实例"
+                    detail = "当前设备无法获取系统定位服务"
                 )
             )
             return@withContext results
         }
 
-        // 3. Provider list
+        // 3. System location services
         val allProviders = runCatching { lm.allProviders }.getOrDefault(emptyList())
         val enabledProviders = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
         results.add(
             SelfCheckItem(
-                title = "系统 Provider 列表",
+                title = "系统定位服务",
                 status = if (allProviders.isNotEmpty()) SelfCheckStatus.PASS else SelfCheckStatus.WARN,
-                detail = "全部: ${allProviders.joinToString(", ")} | 已启用: ${enabledProviders.joinToString(", ")}"
+                detail = "可用：${allProviders.joinToString("、")} · 已启用：${enabledProviders.joinToString("、")}"
             )
         )
 
-        // 4. AppOps mock check (dynamically constructed op string; never uses legacy permission)
+        // 4. System mock permission check
         val appOpsResult = checkMockAppOp()
         results.add(appOpsResult)
 
-        // 5. getLastKnownLocation across providers
+        // 5. Cached location & mock flag check
         val lastLocations = listOf(
             LocationManager.GPS_PROVIDER,
             LocationManager.NETWORK_PROVIDER,
@@ -119,60 +119,61 @@ class SelfCheckRunner(private val context: Context) {
         val anyMockFlag = validLast.any { isLocationMarkedMock(it) }
         results.add(
             SelfCheckItem(
-                title = "getLastKnownLocation & 标志位检查",
+                title = "位置读取与模拟标记",
                 status = when {
                     anyMockFlag -> SelfCheckStatus.FAIL
                     validLast.isNotEmpty() -> SelfCheckStatus.PASS
                     else -> SelfCheckStatus.INFO
                 },
                 detail = if (validLast.isEmpty()) {
-                    "当前暂无缓存位置（无硬件 fix 或模块未激活）"
+                    "暂无缓存位置（室内无信号或模块未激活）"
                 } else {
-                    lastLocations.joinToString(" | ") { (p, loc) ->
-                        if (loc == null) "$p: null"
+                    lastLocations.joinToString(" · ") { (p, loc) ->
+                        if (loc == null) "$p：无"
                         else String.format(
                             Locale.US,
-                            "$p: %.5f,%.5f (acc=%.1fm, flag=%b)",
-                            loc.latitude, loc.longitude, loc.accuracy, isLocationMarkedMock(loc)
+                            "$p：%.5f, %.5f（精度 %.1fm，%s）",
+                            loc.latitude, loc.longitude, loc.accuracy,
+                            if (isLocationMarkedMock(loc)) "有模拟标记" else "无模拟标记"
                         )
                     }
                 }
             )
         )
 
-        // 6. getCurrentLocation (API 30+)
+        // 6. Real-time location check
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && LocationManager.GPS_PROVIDER in enabledProviders) {
             val currentLoc = fetchCurrentLocation(lm, LocationManager.GPS_PROVIDER)
             results.add(
                 SelfCheckItem(
-                    title = "getCurrentLocation (gps)",
+                    title = "实时定位",
                     status = when {
                         currentLoc == null -> SelfCheckStatus.INFO
                         isLocationMarkedMock(currentLoc) -> SelfCheckStatus.FAIL
                         else -> SelfCheckStatus.PASS
                     },
                     detail = if (currentLoc == null) {
-                        "3 秒超时未返回新 fix"
+                        "3 秒内未获取到新的实时位置"
                     } else {
                         String.format(
                             Locale.US,
-                            "%.5f, %.5f | alt=%.1fm | acc=%.1fm | flag=%b",
+                            "%.5f, %.5f · 海拔 %.1fm · 精度 %.1fm · %s",
                             currentLoc.latitude, currentLoc.longitude,
                             currentLoc.altitude, currentLoc.accuracy,
-                            isLocationMarkedMock(currentLoc)
+                            if (isLocationMarkedMock(currentLoc)) "有模拟标记" else "无模拟标记"
                         )
                     }
                 )
             )
         }
 
-        // 7. requestLocationUpdates + continuity check
+        // 7. Continuous location & time consistency
         val updates = collectLocationUpdates(lm, durationMs = 2_500L)
         val continuityStatus: SelfCheckStatus
         val continuityDetail: String
         if (updates.isEmpty()) {
             continuityStatus = SelfCheckStatus.INFO
-            continuityDetail = "2.5 秒内未收到连续更新（模拟未激活或室内无信号）"
+            continuityDetail = "2.5 秒内未收到连续位置更新（未模拟或室内无信号）"
         } else {
             val mockFound = updates.any { isLocationMarkedMock(it) }
             val monotonic = updates.zipWithNext().all { (a, b) ->
@@ -187,33 +188,37 @@ class SelfCheckRunner(private val context: Context) {
             }
             continuityDetail = String.format(
                 Locale.US,
-                "收到 %d 帧 | 单调时钟=%b | 时钟偏差=%dms | 速度=%.2fm/s | 精度=%.1fm | flag=%b",
-                updates.size, monotonic, clockDeltaMs, last.speed, last.accuracy, mockFound
+                "收到 %d 次更新 · 时间%s（偏差 %dms）· 速度 %.1fm/s · 精度 %.1fm",
+                updates.size,
+                if (monotonic) "连续" else "存在回退",
+                clockDeltaMs,
+                last.speed,
+                last.accuracy
             )
         }
         results.add(
             SelfCheckItem(
-                title = "requestLocationUpdates 连续性与时钟",
+                title = "连续定位与时间",
                 status = continuityStatus,
                 detail = continuityDetail
             )
         )
 
-        // 8. GnssStatus + NMEA probe (only when fine location granted)
+        // 8. Satellite status & signal data
         if (hasFine) {
             val (satCount, usedCount, nmeaSamples) = collectGnssAndNmea(lm, durationMs = 2_500L)
             results.add(
                 SelfCheckItem(
-                    title = "GnssStatus 卫星状态",
+                    title = "卫星状态",
                     status = when {
                         usedCount in 4..24 -> SelfCheckStatus.PASS
                         satCount > 0 -> SelfCheckStatus.WARN
                         else -> SelfCheckStatus.INFO
                     },
                     detail = if (satCount == 0) {
-                        "2.5 秒内未收到卫星回调"
+                        "2.5 秒内未收到卫星信息"
                     } else {
-                        "可见卫星: $satCount 颗 | 参与解算(usedInFix): $usedCount 颗"
+                        "可见卫星 $satCount 颗 · 参与定位 $usedCount 颗"
                     }
                 )
             )
@@ -221,38 +226,38 @@ class SelfCheckRunner(private val context: Context) {
             val validNmeaCount = nmeaSamples.count { GnssDataSynthesizer.verifyNmeaChecksum(it) }
             results.add(
                 SelfCheckItem(
-                    title = "NMEA 报文监听与校验和",
+                    title = "卫星信号数据",
                     status = when {
                         nmeaSamples.isNotEmpty() && validNmeaCount == nmeaSamples.size -> SelfCheckStatus.PASS
                         nmeaSamples.isNotEmpty() -> SelfCheckStatus.WARN
                         else -> SelfCheckStatus.INFO
                     },
                     detail = if (nmeaSamples.isEmpty()) {
-                        "2.5 秒内未收到 NMEA 报文"
+                        "2.5 秒内未收到卫星信号数据"
                     } else {
-                        "收到 ${nmeaSamples.size} 条（校验和通过 $validNmeaCount 条），样例: ${nmeaSamples.first().trim().take(48)}"
+                        "收到 ${nmeaSamples.size} 条数据（校验通过 $validNmeaCount 条）"
                     }
                 )
             )
         }
 
-        // 9. Optional GMS FusedLocationProviderClient check (graceful degradation if no GMS)
+        // 9. Optional Google Fused location check
         val gmsResult = checkGmsFused()
         results.add(gmsResult)
 
-        // 10. Current simulation state summary
+        // 10. Current simulation state & auto-restore summary
         results.add(
             SelfCheckItem(
-                title = "当前模拟会话与停止恢复状态",
+                title = "模拟状态与停止恢复",
                 status = SelfCheckStatus.INFO,
                 detail = if (simActive) {
                     String.format(
                         Locale.US,
-                        "模拟活跃（%s）目标=%.5f,%.5f | 停止后将在 TTL(5s) 内自动恢复真实定位",
-                        snapshot.mode, snapshot.latitude, snapshot.longitude
+                        "正在模拟（%.5f, %.5f）· 停止后数秒内自动恢复真实定位",
+                        snapshot.latitude, snapshot.longitude
                     )
                 } else {
-                    "当前未启动模拟，系统处于真实定位/未拦截状态"
+                    "当前未启动模拟，设备处于真实定位状态"
                 }
             )
         )
@@ -272,19 +277,19 @@ class SelfCheckRunner(private val context: Context) {
             }
             val clean = mode != AppOpsManager.MODE_ALLOWED
             SelfCheckItem(
-                title = "系统模拟位置 AppOp 状态",
+                title = "系统模拟权限状态",
                 status = if (clean) SelfCheckStatus.PASS else SelfCheckStatus.WARN,
                 detail = if (clean) {
-                    "未启用系统模拟位置 AppOp（零官方模拟痕迹）"
+                    "未开启系统官方模拟位置权限（无常规模拟痕迹）"
                 } else {
-                    "检测到当前应用被授予系统模拟位置 AppOp，建议关闭以保持无痕"
+                    "检测到已开启系统模拟位置权限，建议在系统设置中关闭"
                 }
             )
         } catch (t: Throwable) {
             SelfCheckItem(
-                title = "系统模拟位置 AppOp 状态",
+                title = "系统模拟权限状态",
                 status = SelfCheckStatus.INFO,
-                detail = "无法读取 AppOp: ${t.message}"
+                detail = "当前无法读取权限状态"
             )
         }
     }
@@ -405,27 +410,28 @@ class SelfCheckRunner(private val context: Context) {
             }
             if (loc == null) {
                 SelfCheckItem(
-                    title = "GMS FusedLocationProvider",
+                    title = "Google 融合定位",
                     status = SelfCheckStatus.INFO,
-                    detail = "未返回位置（无 GMS 环境或当前无融合缓存）"
+                    detail = "当前设备未启用 Google 服务或暂无缓存位置"
                 )
             } else {
                 val mockFlag = isLocationMarkedMock(loc)
                 SelfCheckItem(
-                    title = "GMS FusedLocationProvider",
+                    title = "Google 融合定位",
                     status = if (mockFlag) SelfCheckStatus.FAIL else SelfCheckStatus.PASS,
                     detail = String.format(
                         Locale.US,
-                        "%.5f, %.5f | acc=%.1fm | flag=%b（注意：GMS 融合存在独立旁路，不承诺零拉回）",
-                        loc.latitude, loc.longitude, loc.accuracy, mockFlag
+                        "%.5f, %.5f · 精度 %.1fm · %s",
+                        loc.latitude, loc.longitude, loc.accuracy,
+                        if (mockFlag) "有模拟标记" else "无模拟标记"
                     )
                 )
             }
         } catch (t: Throwable) {
             SelfCheckItem(
-                title = "GMS FusedLocationProvider",
+                title = "Google 融合定位",
                 status = SelfCheckStatus.INFO,
-                detail = "当前设备不支持或未启用 GMS（已优雅降级）"
+                detail = "当前设备未安装 Google 服务"
             )
         }
     }

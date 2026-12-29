@@ -2,6 +2,9 @@ package io.github.lantercx.gpssimulator.ui
 
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +48,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -139,6 +142,23 @@ fun TrackEditorScreen(
                 editor.movePoint(idx, lat, lon)
                 revision++
             }
+        )
+
+        // Subtle top gradient scrim for clean status-bar legibility
+        val surfaceColor = MaterialTheme.colorScheme.surface
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(108.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            surfaceColor.copy(alpha = 0.88f),
+                            surfaceColor.copy(alpha = 0.42f),
+                            Color.Transparent
+                        )
+                    )
+                )
         )
 
         // Floating Top Bar: Back + Title Pill + Undo/Redo
@@ -282,18 +302,54 @@ fun TrackEditorScreen(
                     }
                 }
 
-                // Speed presets (controls generated timeline smoothness & duration)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(RouteSpeedPreset.entries) { preset ->
+                // Balanced 4-column speed preset selector — all 4 options visible at a glance without clipping
+                val presetSpecs = listOf(
+                    Triple(RouteSpeedPreset.WALK, "步行", "5 km/h"),
+                    Triple(RouteSpeedPreset.JOG, "慢跑", "10 km/h"),
+                    Triple(RouteSpeedPreset.BIKE, "骑行", "18 km/h"),
+                    Triple(RouteSpeedPreset.DRIVE, "驾车", "50 km/h")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    presetSpecs.forEach { (preset, shortTitle, subLabel) ->
                         val selected = kotlin.math.abs(speedMps - preset.speedMps) < 0.25
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                editor.setSpeedMps(preset.speedMps)
-                                revision++
-                            },
-                            label = { Text(preset.label) }
-                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                )
+                                .border(
+                                    width = if (selected) 1.5.dp else 0.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    editor.setSpeedMps(preset.speedMps)
+                                    revision++
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = shortTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = subLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -464,14 +520,20 @@ private fun OsmTrackEditorMap(
             waypoints.forEachIndexed { idx, pt ->
                 val marker = Marker(mv).apply {
                     position = GeoPoint(pt.latitude, pt.longitude)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    icon = MapMarkerFactory.createWaypointBadge(
+                        context = mv.context,
+                        number = idx + 1,
+                        isSelected = selectedIndex == idx,
+                        isStart = idx == 0,
+                        isEnd = waypoints.size > 1 && idx == waypoints.lastIndex
+                    )
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                     isDraggable = true
                     title = when (idx) {
                         0 -> "起点 (#1)"
                         waypoints.lastIndex -> "终点 (#${idx + 1})"
                         else -> "路径点 #${idx + 1}"
                     }
-                    alpha = if (selectedIndex == idx) 1.0f else 0.85f
                     setOnMarkerClickListener { _, _ ->
                         onSelectWaypoint(idx)
                         true
