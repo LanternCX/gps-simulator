@@ -18,6 +18,7 @@ import io.github.lantercx.gpssimulator.R
 import io.github.lantercx.gpssimulator.data.SnapshotStore
 import io.github.lantercx.gpssimulator.engine.KinematicsGenerator
 import io.github.lantercx.gpssimulator.engine.TrackPlaybackEngine
+import io.github.lantercx.gpssimulator.ipc.WakeSignal
 import io.github.lantercx.gpssimulator.model.PlaybackUiState
 import io.github.lantercx.gpssimulator.model.SimulationMode
 import kotlinx.coroutines.CoroutineScope
@@ -182,6 +183,7 @@ class SimulationForegroundService : Service() {
                     targetUids = targetUids
                 )
                 SnapshotStore.publish(snapshot)
+                WakeSignal.send(this)
                 updateNotification(
                     String.format(
                         Locale.US,
@@ -205,6 +207,7 @@ class SimulationForegroundService : Service() {
                     targetUids = targetUids
                 )
                 SnapshotStore.publish(snapshot)
+                WakeSignal.send(this)
                 SnapshotStore.updatePlaybackUi(
                     PlaybackUiState(
                         trackId = activeTrackId,
@@ -235,6 +238,7 @@ class SimulationForegroundService : Service() {
         playbackEngine = null
         activeTrackId = null
         SnapshotStore.clearToInactive()
+        WakeSignal.send(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -242,6 +246,7 @@ class SimulationForegroundService : Service() {
     override fun onDestroy() {
         tickJob?.cancel()
         SnapshotStore.clearToInactive()
+        WakeSignal.send(this)
         serviceScope.cancel()
         super.onDestroy()
     }

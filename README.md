@@ -24,7 +24,7 @@
 
 ### 核心机制
 - **目标 App 进程零注入**：不在业务 App 进程加载任何 Xposed/Zygisk 代码。
-- **控制面隔离**：导出只读 `ContentProvider`（`io.github.lantercx.gpssimulator.state`），仅放行 `SYSTEM_UID(1000)`、`PHONE_UID(1001)` 与自身 UID；系统模块后台线程每 250ms 轮询写入内存快照，Hook 热路径零同步 IPC、零 I/O。
+- **事件驱动控制面（空闲零轮询）**：导出只读 `ContentProvider`（`io.github.lantercx.gpssimulator.state`），仅放行 `SYSTEM_UID(1000)`、`PHONE_UID(1001)` 与自身 UID。系统模块通过签名权限（`io.github.lantercx.gpssimulator.permission.CONTROL`）保护的动态 `BroadcastReceiver` 接收 `WAKE` 广播，仅在模拟运行中或「设置/自检」页可见时短暂唤醒 1500ms 窗口按 250ms 拉取快照；空闲或 App 后台未模拟时完全挂起等待，**零 Provider 轮询、不主动拉起 App 进程**；Hook 热路径仅读内存快照（5 秒 TTL 过期自动 fail-open 恢复真实定位）。
 - **系统层定位与 GNSS/NMEA 同源**：Hook `LocationProviderManager`（`onReportLocation`、`getLastLocation`、`getLastLocationUnsafe`）与 1Hz 调度器（按 `mMultiplexerLock` 同步）；通过 `GnssStatus.Builder` 合成多星座动态卫星；通过 `GnssNmeaProvider.onReportNmea(long)` + `GnssNative.readNmea(byte[], int)` 输出一致的 `$GPGGA`/`$GPRMC`/`$GPGSA`/`$GPGSV`；模拟期间抑制 `GnssMeasurementsProvider` 真实原始伪距下发。
 - **按 UID 融合过滤**：通过 `SystemServiceManager.startServiceFromJar` 捕获 `com.android.wifi` APEX 类加载器，**当前仅拦截 `WifiManager` Java 路径**（`WifiServiceImpl.getScanResults` 返回 `null` 触发安全空列表、`getConnectionInfo` 脱敏 BSSID/SSID 保留连接字段），配合 `com.android.phone` 过滤 `PhoneInterfaceManager` 基站查询；严格禁止过滤 `UID < 10000` 核心系统进程。**已知缺口**：`WifiScanner` 异步批量扫描与 GMS 特权通道尚未覆盖。
 - **Fail-Open 与 TTL 容错**：所有 Hook 均包裹 `try/catch(Throwable)` 异常放行；反射探测失败自动关闭对应子能力；心跳 TTL 5 秒过期自动恢复真实定位；无任何 `/vendor` 或持久化系统文件修改。

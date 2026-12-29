@@ -73,8 +73,9 @@ fun SettingsSelfCheckScreen(
     var nowElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(1_000L)
+            viewModel.pingModuleHeartbeat()
             nowElapsed = SystemClock.elapsedRealtime()
+            delay(1_000L)
         }
     }
     val sysAlive = heartbeat.isSystemServerAlive(nowElapsed)

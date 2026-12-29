@@ -15,6 +15,7 @@ import io.github.lantercx.gpssimulator.data.SnapshotStore
 import io.github.lantercx.gpssimulator.engine.CoordinateValidator
 import io.github.lantercx.gpssimulator.engine.GpxParser
 import io.github.lantercx.gpssimulator.engine.ValidationResult
+import io.github.lantercx.gpssimulator.ipc.WakeSignal
 import io.github.lantercx.gpssimulator.model.GeoCoordinate
 import io.github.lantercx.gpssimulator.model.GpxTrack
 import io.github.lantercx.gpssimulator.model.InstalledAppItem
@@ -385,8 +386,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // -------------------------------------------------------------------------
-    // Self-Check
+    // Module Heartbeat Ping & Self-Check
     // -------------------------------------------------------------------------
+    fun pingModuleHeartbeat() {
+        WakeSignal.send(getApplication())
+    }
+
     fun runSelfCheck() {
         if (_isRunningSelfCheck.value) return
         viewModelScope.launch {
